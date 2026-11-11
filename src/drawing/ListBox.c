@@ -204,8 +204,9 @@ bool ListBox_Update(ListBox *list_box) {
     }
     // Always consume the wheel so scrolling elsewhere doesn't pile up and jump the list later.
     const int wheel = InputManager_ConsumeMouseWheel();
-    if (hovered && wheel != 0) {
-        list_box->scroll_offset -= wheel * 3;
+    const int rows  = hovered ? InputManager_ConsumePadRows() : 0; // (a controller: a row at a time)
+    if (hovered && (wheel != 0 || rows != 0)) {
+        list_box->scroll_offset -= (wheel * 3) + rows;
         ListBox__ClampScroll(list_box);
     }
 

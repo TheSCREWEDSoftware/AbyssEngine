@@ -3,6 +3,7 @@
 #include <ctype.h>
 #include <stdbool.h>
 #include <stdio.h>
+#include <strings.h>
 
 #ifdef _WIN32
 #include <direct.h>
@@ -36,8 +37,8 @@ typedef struct AbyssConfiguration {
         int  mouse_speed_y;
         bool match_axes;  // one speed for both
         int  wheel_speed; // percent of the wheel's steps
-        bool pad_cursor;    // a controller in the menus: the stick moves the pointer (false: console-style focus)
-        int  pad_pointer;   // percent: how fast a stick moves the pointer
+        bool pad_cursor;  // a controller in the menus: the stick moves the pointer (false: console-style focus)
+        int  pad_pointer; // percent: how fast a stick moves the pointer
     } input;
     struct {
         char lobby[128];        // the lobby server ("host" or "host:port"), for Multiplayer › Browse › Online
@@ -331,7 +332,7 @@ void AbyssConfiguration_SetValue(const char *category, const char *key, const ch
         } else if (IS_STR_EQUAL(key, "wheelspeed")) {
             abyss_configuration.input.wheel_speed = v;
         } else if (IS_STR_EQUAL(key, "padmenus")) {
-            abyss_configuration.input.pad_cursor = IS_STR_EQUAL(value, "cursor");
+            abyss_configuration.input.pad_cursor = strcasecmp(value, "cursor") == 0; // (any case)
         } else if (IS_STR_EQUAL(key, "padpointerspeed")) {
             abyss_configuration.input.pad_pointer = v;
         }
@@ -687,29 +688,29 @@ static bool AbyssConfiguration__SameWord(const char *a, const char *b) {
 
 bool AbyssConfiguration_Save(void) {
     SavedSetting settings[] = {
-        {"graphics", "ScaleQuality", "", false, false},
-        {"graphics", "FullScreen",   "", false, false},
-        {"graphics", "Resolution",   "", false, false},
-        {"audio",    "MasterVolume", "", false, false},
-        {"audio",    "MusicVolume",  "", false, false},
-        {"audio",    "SfxVolume",    "", false, false},
-        {"audio",    "UIVolume",     "", false, false},
-        {"audio",    "SpeechVolume", "", false, false},
-        {"graphics", "FrameRate",    "", false, false},
-        {"graphics", "Brightness",   "", false, false},
-        {"graphics", "Contrast",     "", false, false},
-        {"graphics", "Gamma",        "", false, false},
-        {"input",    "MouseSpeedX",  "", false, false},
-        {"input",    "MouseSpeedY",  "", false, false},
-        {"input",    "MatchAxes",    "", false, false},
-        {"input",    "WheelSpeed",   "", false, false},
-        {"network",  "Lobby",        "", false, false},
-        {"network",  "LastAddress",  "", false, false},
-        {"network",  "Colour",       "", false, false},
-        {"network",  "ShowNames",    "", false, false},
-        {"network",  "ShowCircles",  "", false, false},
-        {"graphics", "ControlPanel", "", false, false},
-        {"input",    "PadMenus",     "", false, false},
+        {"graphics", "ScaleQuality",    "", false, false},
+        {"graphics", "FullScreen",      "", false, false},
+        {"graphics", "Resolution",      "", false, false},
+        {"audio",    "MasterVolume",    "", false, false},
+        {"audio",    "MusicVolume",     "", false, false},
+        {"audio",    "SfxVolume",       "", false, false},
+        {"audio",    "UIVolume",        "", false, false},
+        {"audio",    "SpeechVolume",    "", false, false},
+        {"graphics", "FrameRate",       "", false, false},
+        {"graphics", "Brightness",      "", false, false},
+        {"graphics", "Contrast",        "", false, false},
+        {"graphics", "Gamma",           "", false, false},
+        {"input",    "MouseSpeedX",     "", false, false},
+        {"input",    "MouseSpeedY",     "", false, false},
+        {"input",    "MatchAxes",       "", false, false},
+        {"input",    "WheelSpeed",      "", false, false},
+        {"network",  "Lobby",           "", false, false},
+        {"network",  "LastAddress",     "", false, false},
+        {"network",  "Colour",          "", false, false},
+        {"network",  "ShowNames",       "", false, false},
+        {"network",  "ShowCircles",     "", false, false},
+        {"graphics", "ControlPanel",    "", false, false},
+        {"input",    "PadMenus",        "", false, false},
         {"input",    "PadPointerSpeed", "", false, false},
     };
     const int count = (int)(sizeof(settings) / sizeof(settings[0]));

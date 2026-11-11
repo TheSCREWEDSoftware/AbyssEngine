@@ -1278,7 +1278,7 @@ static void Roam__Summon(SceneRoam *roam, const SkillRow *s, const int level, co
     // The Druid's spirits carry their aura (Oak Sage: more life; Heart of Wolverine: damage and attack rating; Spirit
     // of Barbs: damage back): it reaches you and your party around it
     if (s->do_func == 119) {
-        char aura[48];
+        char aura[80];
         snprintf(aura, sizeof(aura), "%s Aura",
                  strcmp(s->id, "Spirit of Barbs") == 0
                      ? "Barbs"

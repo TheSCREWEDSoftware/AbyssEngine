@@ -73,6 +73,8 @@ void PadNav_RegisterKind(const SDL_Rect *rect, const PadNavKind kind, const int 
     place->kind        = kind;
     place->step_w      = step_w > 0 ? step_w : rect->w;
     place->step_h      = step_h > 0 ? step_h : rect->h;
+    place->more_above  = false;
+    place->more_below  = false;
 }
 
 void PadNav_RegisterList(const SDL_Rect *rect, const int row_h, const bool more_above, const bool more_below) {
@@ -179,7 +181,8 @@ static int PadNav__Next(const PadNavPlace *places, const int count, const int fr
 }
 
 // The directions pressed this frame (D-pad and left stick; a held one repeats)
-static bool PadNav__Directions(bool pressed[DIR_COUNT], const bool use_stick) {
+// (carry: play or a bindings window has the controller; what's held now isn't a press when the menus get it)
+static bool PadNav__Directions(bool pressed[DIR_COUNT], const bool use_stick, const bool carry) {
     const uint64_t now             = SDL_GetTicks64();
     const float    lx              = use_stick ? InputManager_RawPadAxis(SDL_CONTROLLER_AXIS_LEFTX) : 0.0f;
     const float    ly              = use_stick ? InputManager_RawPadAxis(SDL_CONTROLLER_AXIS_LEFTY) : 0.0f;
@@ -196,7 +199,10 @@ static bool PadNav__Directions(bool pressed[DIR_COUNT], const bool use_stick) {
             nav.dir_since[d] = 0;
             continue;
         }
-        if (nav.dir_since[d] == 0) {
+        if (carry) {
+            nav.dir_since[d] = nav.dir_since[d] == 0 ? now : nav.dir_since[d];
+            nav.dir_next[d]  = UINT64_MAX; // (until it's let go)
+        } else if (nav.dir_since[d] == 0) {
             nav.dir_since[d] = now;
             nav.dir_next[d]  = now + PAD_REPEAT_FIRST;
             pressed[d]       = true;
@@ -211,6 +217,9 @@ static bool PadNav__Directions(bool pressed[DIR_COUNT], const bool use_stick) {
 
 // The pointer moved by a stick (a curve: small pushes for fine moves)
 static bool PadNav__Stick(const SDL_GameControllerAxis ax, const SDL_GameControllerAxis ay, const float seconds) {
+    if (!InputManager_PadInUse()) {
+        return false; // (a resting stick that drifts a little doesn't move the mouse's pointer)
+    }
     const float x = InputManager_RawPadAxis(ax);
     const float y = InputManager_RawPadAxis(ay);
     if (fabsf(x) < INPUT_PAD_DEAD_ZONE && fabsf(y) < INPUT_PAD_DEAD_ZONE) {
@@ -298,8 +307,9 @@ static void PadNav__Release(void) {
 
 void PadNav_Update(void) {
     const uint64_t now     = SDL_GetTicks64();
-    const float    seconds = nav.last_tick > 0 ? (float)(now - nav.last_tick) / 1000.0f : 0.0f;
+    const float    seconds = nav.last_tick > 0 ? fminf((float)(now - nav.last_tick) / 1000.0f, 0.1f) : 0.0f;
     nav.last_tick          = now;
+    InputManager_EndPadFrame(); // (last frame's presses for the controller are over)
     // Last frame's places are the ones to move between; this frame's start empty
     nav.filling               = 1 - nav.filling;
     nav.counts[nav.filling]   = 0;
@@ -319,13 +329,15 @@ void PadNav_Update(void) {
         for (int b = 0; b < SDL_CONTROLLER_BUTTON_MAX; b++) { // (what's held now isn't pressed when it comes back)
             nav.buttons[b] = InputManager_RawPadButton((SDL_GameControllerButton)b);
         }
+        bool carried[DIR_COUNT];
+        PadNav__Directions(carried, true, true);
         return;
     }
     int mouse_x;
     int mouse_y;
     InputManager_GetMousePosition(&mouse_x, &mouse_y);
-    if (!InputManager_PadInUse()) {
-        nav.pointer_x = (float)mouse_x; // (the mouse moved it: carry on from there)
+    if ((int)nav.pointer_x != mouse_x || (int)nav.pointer_y != mouse_y) {
+        nav.pointer_x = (float)mouse_x; // (the mouse or the game's aim moved it: carry on from there)
         nav.pointer_y = (float)mouse_y;
     }
 
@@ -344,6 +356,8 @@ void PadNav_Update(void) {
         if (PadNav__Pressed(SDL_CONTROLLER_BUTTON_START)) {
             InputManager_PressKey(SDL_SCANCODE_ESCAPE);
         }
+        bool carried[DIR_COUNT];
+        PadNav__Directions(carried, true, true);
         for (int b = 0; b < SDL_CONTROLLER_BUTTON_MAX; b++) {
             nav.buttons[b] = InputManager_RawPadButton((SDL_GameControllerButton)b);
         }
@@ -380,7 +394,7 @@ void PadNav_Update(void) {
                       places[pick].kind == PAD_NAV_GRID ? r->y + (places[pick].step_h / 2) : r->y + (r->h / 2));
     }
     bool pressed[DIR_COUNT];
-    PadNav__Directions(pressed, console || PadNav__Typing());
+    PadNav__Directions(pressed, console || PadNav__Typing(), false);
     if (PadNav__Typing()) {
         PadNav__Release();
         PadNav__Keyboard(pressed);
@@ -416,7 +430,7 @@ void PadNav_Update(void) {
                     continue;
                 }
                 if (in->kind == PAD_NAV_LIST && ((dy[d] < 0 && in->more_above) || (dy[d] > 0 && in->more_below))) {
-                    InputManager_AddWheel(-dy[d]); // (at its top or bottom: it scrolls, while there's more)
+                    InputManager_AddPadRows(-dy[d]); // (at its top or bottom: a row, while there's more)
                     continue;
                 }
             }
@@ -442,13 +456,16 @@ void PadNav_Update(void) {
         if (on >= 0 && places[on].kind == PAD_NAV_TEXT && PadNav__Pressed(SDL_CONTROLLER_BUTTON_A)) {
             nav.typed_done = false; // (A on a box to type in: the keyboard)
         }
+        // (a press, not a hold carried over from play: holding A to walk up to someone mustn't click their menu away)
         const bool a = InputManager_RawPadButton(SDL_CONTROLLER_BUTTON_A) &&
+                       (nav.mouse_left || PadNav__Pressed(SDL_CONTROLLER_BUTTON_A)) &&
                        !(console && on >= 0 && places[on].kind == PAD_NAV_SLIDER);
         if (a != nav.mouse_left) {
             InputManager_SetMouseButton(SDL_BUTTON_LEFT, a);
             nav.mouse_left = a;
         }
-        const bool x = InputManager_RawPadButton(SDL_CONTROLLER_BUTTON_X);
+        const bool x = InputManager_RawPadButton(SDL_CONTROLLER_BUTTON_X) &&
+                       (nav.mouse_right || PadNav__Pressed(SDL_CONTROLLER_BUTTON_X));
         if (x != nav.mouse_right) {
             InputManager_SetMouseButton(SDL_BUTTON_RIGHT, x);
             nav.mouse_right = x;

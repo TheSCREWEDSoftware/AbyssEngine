@@ -41,8 +41,12 @@ typedef struct InputManager {
     float wheel_speed;
     float wheel_rest; // part of a wheel step not passed on yet
 
-    bool pad_in_use;  // the last thing touched was the controller
-    bool pad_capture; // the menus have the controller (PadNav): the bindings don't see it
+    bool pad_in_use;                           // the last thing touched was the controller
+    bool pad_capture;                          // the menus have the controller (PadNav): the bindings don't see it
+    int  pad_rows;                             // list rows to scroll for the controller (this frame)
+    bool pad_stale[SDL_CONTROLLER_BUTTON_MAX]; // held when the menus let go of the controller: not held till let go
+    SDL_Scancode synthetic[8]; // keys pressed for the controller: let go next frame (no key-up comes for them)
+    int          synthetic_count;
 } InputManager;
 
 InputManager *input_manager;
@@ -116,6 +120,8 @@ bool InputManager_ProcessSdlEvent(SDL_Event *sdl_event) {
     case SDL_MOUSEMOTION: {
         if (abs(sdl_event->motion.xrel) + abs(sdl_event->motion.yrel) >= 3) {
             input_manager->pad_in_use = false; // (the mouse again)
+        } else if (input_manager->pad_in_use) {
+            return true; // (a nudge of the mouse on the desk doesn't take the pointer from the controller)
         }
         if (input_manager->own_pointer) {
             float x = input_manager->pointer_x + (float)sdl_event->motion.xrel * input_manager->pointer_speed_x;
@@ -192,6 +198,7 @@ bool InputManager_ProcessSdlEvent(SDL_Event *sdl_event) {
                 SDL_GameControllerClose(pad);
                 input_manager->pads[p] = NULL;
                 memset(input_manager->pad_axes[p], 0, sizeof(input_manager->pad_axes[p]));
+                memset(input_manager->pad_buttons, 0, sizeof(input_manager->pad_buttons)); // (nothing stays held)
             }
         }
         return true;
@@ -205,6 +212,7 @@ bool InputManager_ProcessSdlEvent(SDL_Event *sdl_event) {
     case SDL_CONTROLLERBUTTONUP:
         if (sdl_event->cbutton.button < SDL_CONTROLLER_BUTTON_MAX) {
             input_manager->pad_buttons[sdl_event->cbutton.button] = false;
+            input_manager->pad_stale[sdl_event->cbutton.button]   = false;
         }
         return true;
     case SDL_CONTROLLERAXISMOTION: {
@@ -353,7 +361,13 @@ bool InputManager_RawPadButton(const SDL_GameControllerButton button) {
 
 float InputManager_RawPadAxis(const SDL_GameControllerAxis axis) { return InputManager_GetPadAxis(axis); }
 
-void InputManager_SetPadCapture(const bool capture) { input_manager->pad_capture = capture; }
+void InputManager_SetPadCapture(const bool capture) {
+    if (input_manager->pad_capture && !capture) {
+        // A held to pick something in a menu doesn't carry on into play as a held Move / attack
+        memcpy(input_manager->pad_stale, input_manager->pad_buttons, sizeof(input_manager->pad_stale));
+    }
+    input_manager->pad_capture = capture;
+}
 
 void InputManager_SetPointer(const int x, const int y) {
     input_manager->mouse_x   = x < 0 ? 0 : (x > 799 ? 799 : x);
@@ -380,9 +394,31 @@ void InputManager_PressKey(const SDL_Scancode scancode) {
     }
     input_manager->key_pressed[scancode] = true;
     InputManager__Press(INPUT_KEY, scancode);
+    if (input_manager->synthetic_count < 8) {
+        input_manager->synthetic[input_manager->synthetic_count++] = scancode;
+    }
 }
 
 void InputManager_AddWheel(const int steps) { input_manager->mouse_wheel_y += steps; }
+void InputManager_AddPadRows(const int rows) { input_manager->pad_rows += rows; }
+
+int InputManager_ConsumePadRows(void) {
+    const int rows          = input_manager->pad_rows;
+    input_manager->pad_rows = 0;
+    return rows;
+}
+
+void InputManager_EndPadFrame(void) {
+    // A press for the controller lasts the one frame it was made for: a screen that didn't want it mustn't leave it
+    // for the next screen (Start on the title screen isn't Esc on the character screen)
+    for (int k = 0; k < input_manager->synthetic_count; k++) {
+        if (!input_manager->key_down[input_manager->synthetic[k]]) {
+            input_manager->key_pressed[input_manager->synthetic[k]] = false;
+        }
+    }
+    input_manager->synthetic_count = 0;
+    input_manager->pad_rows        = 0;
+}
 
 void InputManager_ClearPresses(void) {
     input_manager->press_head  = 0;
@@ -410,7 +446,8 @@ bool InputManager_IsDown(const InputKind kind, const int value) {
     case INPUT_MOUSE_BUTTON:
         return value > 0 && value <= 8 && (input_manager->mouse_buttons & SDL_BUTTON(value)) != 0;
     case INPUT_PAD_BUTTON:
-        return value >= 0 && value < SDL_CONTROLLER_BUTTON_MAX && input_manager->pad_buttons[value];
+        return value >= 0 && value < SDL_CONTROLLER_BUTTON_MAX && input_manager->pad_buttons[value] &&
+               !input_manager->pad_stale[value];
     case INPUT_PAD_AXIS: {
         const float v = InputManager_GetPadAxis((SDL_GameControllerAxis)(value / 2));
         return (value % 2 == 1) ? v >= INPUT_PAD_AXIS_THRESHOLD : v <= -INPUT_PAD_AXIS_THRESHOLD;

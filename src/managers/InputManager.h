@@ -61,5 +61,8 @@ void  InputManager_SetPointer(int x, int y);    // the pointer to there (800x600
 void  InputManager_SetMouseButton(int button, bool down); // as if that mouse button went down / up
 void  InputManager_PressKey(SDL_Scancode scancode);        // as if that key was pressed (once)
 void  InputManager_AddWheel(int steps);                    // as if the wheel turned
+void  InputManager_AddPadRows(int rows);                   // a list scrolls this many rows (a controller at its end)
+int   InputManager_ConsumePadRows(void);                   // (the lists take them with the wheel)
+void  InputManager_EndPadFrame(void); // keys pressed for the controller last frame are let go, unused rows dropped
 
 #endif // ABYSS_INPUT_MANAGER_H

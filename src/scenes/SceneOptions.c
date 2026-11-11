@@ -909,6 +909,7 @@ static void Options__Defaults(SceneOptions *options, const OptionsTab tab) {
 
 static void Options__OpenDialog(SceneOptions *options, const int row) {
     options->dialog           = true;
+    options->pad_hold_since   = 0;
     options->dialog_row       = row;
     options->dialog_selected  = -1;
     options->dialog_armed     = false;
@@ -1349,7 +1350,7 @@ static void Options__UpdateControls(SceneOptions *options, const int mouse_x, co
     }
     const int wheel = InputManager_ConsumeMouseWheel();
     const int most  = options->row_count > TABLE_ROWS ? options->row_count - TABLE_ROWS : 0;
-    options->scroll = options->scroll - (wheel * 3);
+    options->scroll = options->scroll - (wheel * 3) - InputManager_ConsumePadRows();
     options->scroll = options->scroll < 0 ? 0 : (options->scroll > most ? most : options->scroll);
 
     // The scrollbar: click or drag along it
